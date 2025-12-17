@@ -1,6 +1,6 @@
 import pytest
 from unittest.mock import AsyncMock, patch
-from instapaper_mcp.server import list_bookmarks, get_article_content
+from server import list_bookmarks, get_article_content
 
 @pytest.mark.asyncio
 async def test_list_bookmarks():

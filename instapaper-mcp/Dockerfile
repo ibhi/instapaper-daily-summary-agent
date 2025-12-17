@@ -39,4 +39,4 @@ ENV ALLOWED_HOSTS="*"
 # I will use `fastmcp run` command in Dockerfile.
 # OR `uv run fastmcp run instapaper_mcp.server:mcp --transport sse --port 3000 --host 0.0.0.0`
 
-CMD ["fastmcp", "run", "src/server.py:mcp", "--transport", "sse", "--port", "3000", "--host", "0.0.0.0"]
+CMD ["fastmcp", "run", "src/instapaper_mcp/server.py:mcp", "--transport", "sse", "--port", "3000", "--host", "0.0.0.0"]
