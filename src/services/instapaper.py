@@ -1,85 +1,129 @@
-import requests
-from requests_oauthlib import OAuth1
+import base64
+import hashlib
+import hmac
+import time
+import urllib.parse
+import uuid
 from datetime import date, datetime, timezone
-from typing import List, Dict, Any
-import json
+from typing import Any, Dict, List
+
+import httpx
+
+from ..config import settings
 from ..interfaces import ContentSource
 from ..models import ContentItem
-from ..config import settings
+
 
 class InstapaperService(ContentSource):
     BASE_URL = "https://www.instapaper.com/api/1"
-    
+
     def __init__(self):
-        # In a real app, we would persist the access token/secret after the first xAuth exchange.
-        # For simplicity here, we re-authenticate or assume we can perform the exchange.
-        # Ideally, settings should contain ACCESS_TOKEN and ACCESS_SECRET if already obtained.
-        # But per requirements/env, we have username/password.
         self.access_token = None
         self.access_secret = None
 
-    def _get_auth(self) -> OAuth1:
-        if not self.access_token:
-            self._authenticate()
-        
-        return OAuth1(
-            settings.instapaper_consumer_key,
-            client_secret=settings.instapaper_consumer_secret,
-            resource_owner_key=self.access_token,
-            resource_owner_secret=self.access_secret
+    def _generate_nonce(self):
+        return str(uuid.uuid4()).replace("-", "")
+
+    def _generate_timestamp(self):
+        return str(int(time.time()))
+
+    def _sign_request(self, method: str, url: str, params: Dict[str, str], token: str = None, token_secret: str = None):
+        """
+        Manually implement OAuth1 signing for httpx since httpx-oauth/oauthlib integration is verbose.
+        We'll use standard HMAC-SHA1.
+        """
+        # 1. Collect parameters
+        all_params = params.copy()
+        all_params["oauth_consumer_key"] = settings.instapaper_consumer_key
+        all_params["oauth_nonce"] = self._generate_nonce()
+        all_params["oauth_signature_method"] = "HMAC-SHA1"
+        all_params["oauth_timestamp"] = self._generate_timestamp()
+        all_params["oauth_version"] = "1.0"
+        if token:
+            all_params["oauth_token"] = token
+
+        # 2. Normalize parameters
+        sorted_params = sorted(all_params.items())
+        normalized_params = urllib.parse.urlencode(sorted_params)
+
+        # 3. Base String
+        base_string = "&".join(
+            [method.upper(), urllib.parse.quote(url, safe=""), urllib.parse.quote(normalized_params, safe="")]
         )
 
-    def _authenticate(self):
-        """
-        Get access token using xAuth (Username/Password).
-        """
-        # Endpoint for xAuth
-        url = f"{self.BASE_URL}/oauth/access_token"
-        try:
-            # First, we need an OAuth object just with consumer keys
-            oauth = OAuth1(settings.instapaper_consumer_key, client_secret=settings.instapaper_consumer_secret)
-            
-            # xAuth parameters
-            data = {
-                'x_auth_username': settings.instapaper_username,
-                'x_auth_password': settings.instapaper_password,
-                'x_auth_mode': 'client_auth'
-            }
-            
-            response = requests.post(url, data=data, auth=oauth)
-            response.raise_for_status()
-            
-            # Response body is like: oauth_token=...&oauth_token_secret=...
-            # requests-oauthlib parse_authorization_response concept, or manually parse
-            from urllib.parse import parse_qs
-            content = parse_qs(response.text)
-            
-            self.access_token = content.get('oauth_token', [''])[0]
-            self.access_secret = content.get('oauth_token_secret', [''])[0]
-            
-            if not self.access_token or not self.access_secret:
-                raise ValueError("Could not parse tokens from response")
-                
-        except Exception as e:
-            print(f"Instapaper Auth Failed: {e}")
-            raise
+        # 4. Signing Key
+        consumer_secret = urllib.parse.quote(settings.instapaper_consumer_secret, safe="")
+        token_secret = urllib.parse.quote(token_secret, safe="") if token_secret else ""
+        signing_key = f"{consumer_secret}&{token_secret}"
 
-    def fetch_content_for_date(self, target_date: date) -> List[ContentItem]:
+        # 5. Signature
+        hashed = hmac.new(signing_key.encode("utf-8"), base_string.encode("utf-8"), hashlib.sha1)
+        signature = base64.b64encode(hashed.digest()).decode("utf-8")
+
+        all_params["oauth_signature"] = signature
+        return all_params
+
+    async def _authenticate(self):
+        """
+        Get access token using xAuth (Username/Password) asynchronously.
+        """
+        url = f"{self.BASE_URL}/oauth/access_token"
+
+        params = {
+            "x_auth_username": settings.instapaper_username,
+            "x_auth_password": settings.instapaper_password,
+            "x_auth_mode": "client_auth",
+        }
+
+        # Sign with consumer key only
+        signed_params = self._sign_request("POST", url, params)
+
+        async with httpx.AsyncClient() as client:
+            try:
+                # Instapaper expects params in body for POST? or query?
+                # xAuth usually POST body. OAuth params usually Authorization header OR body.
+                # Instapaper supports body.
+                response = await client.post(url, data=signed_params)
+                response.raise_for_status()
+
+                content = urllib.parse.parse_qs(response.text)
+                self.access_token = content.get("oauth_token", [""])[0]
+                self.access_secret = content.get("oauth_token_secret", [""])[0]
+
+                if not self.access_token:
+                    raise ValueError("Could not parse tokens")
+
+            except Exception as e:
+                print(f"Instapaper Auth Failed: {e}")
+                raise
+
+    async def fetch_content_for_date(self, target_date: date) -> List[ContentItem]:
         try:
-            auth = self._get_auth()
+            if not self.access_token:
+                await self._authenticate()
+
             url = f"{self.BASE_URL}/bookmarks/list"
-            
-            # Limit 500 should be enough for a day
-            params = {'limit': 500}
-            
-            response = requests.post(url, data=params, auth=auth)
-            response.raise_for_status()
-            
-            data = response.json()
-            bookmarks = data.get('bookmarks', [])
-            
-            return self._filter_by_date(bookmarks, target_date)
-            
+            params = {"limit": "500"}
+
+            signed_params = self._sign_request("POST", url, params, self.access_token, self.access_secret)
+
+            async with httpx.AsyncClient() as client:
+                response = await client.post(url, data=signed_params)
+                response.raise_for_status()
+                data = response.json()
+                
+                # Instapaper /bookmarks/list returns a list of objects.
+                # The first object is usually 'user' or 'meta'.
+                if isinstance(data, list):
+                    bookmarks = [b for b in data if b.get('type') == 'bookmark']
+                elif isinstance(data, dict):
+                     # Fallback if structure changes or is error
+                    bookmarks = data.get("bookmarks", [])
+                else:
+                    bookmarks = []
+
+                return self._filter_by_date(bookmarks, target_date)
+
         except Exception as e:
             print(f"Error fetching Instapaper content: {e}")
             return []
@@ -87,32 +131,23 @@ class InstapaperService(ContentSource):
     def _filter_by_date(self, bookmarks: List[Dict[str, Any]], target_date: date) -> List[ContentItem]:
         results = []
         for b in bookmarks:
-            if b.get('type') == 'error':
+            if b.get("type") == "error":
                 continue
-                
-            timestamp = b.get('time')
+            timestamp = b.get("time")
             if not timestamp:
                 continue
-            
-            # content.added_at
             added_at = datetime.fromtimestamp(timestamp, tz=timezone.utc)
-            
-            # Compare dates
             if added_at.date() == target_date:
-                url = b.get('url', '')
-                vid_source = 'youtube' if 'youtube.com' in url or 'youtu.be' in url else 'article'
-                
+                url = b.get("url", "")
+                vid_source = "youtube" if "youtube.com" in url or "youtu.be" in url else "article"
                 item = ContentItem(
-                    id=str(b.get('bookmark_id')),
-                    title=b.get('title', 'Untitled'),
+                    id=str(b.get("bookmark_id")),
+                    title=b.get("title", "Untitled"),
                     url=url,
-                    description=b.get('description'),
+                    description=b.get("description"),
                     source_type=vid_source,
                     added_at=added_at,
-                    # Basic logic: look for tags/folders if instapaper provides structure here
-                    # Current API response 'bookmarks' list usually flat, folders referenced by 'folder_id'
-                    # We skip complex folder mapping for now.
-                    tags=[]
+                    tags=[],
                 )
                 results.append(item)
         return results

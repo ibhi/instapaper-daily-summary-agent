@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     # Instapaper
     instapaper_consumer_key: str
@@ -27,5 +28,6 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
 
 settings = Settings()

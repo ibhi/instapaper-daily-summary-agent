@@ -1,8 +1,11 @@
-from datetime import date
-from typing import List, Annotated
-from typing_extensions import TypedDict
 import operator
+from datetime import date
+from typing import Annotated, List
+
+from typing_extensions import TypedDict
+
 from ..models import ContentItem, GroupedContent
+
 
 class AgentState(TypedDict):
     target_date: date
