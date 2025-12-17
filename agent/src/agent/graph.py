@@ -1,167 +1,197 @@
 """
-Daily Summary Agent using LangGraph and LangChain MCP Adapters.
+Daily Summary Agent using LangGraph ReAct pattern with MCP Tools.
 
-This agent fetches content from Instapaper via MCP, enriches it with transcripts,
-generates a digest using an LLM, and sends it via email.
+This agent uses MCP tools directly via LLM tool-calling, with the daily_digest
+prompt from the MCP server as the system prompt.
 """
-from typing import Any, Dict, List, Optional
+import operator
+from datetime import date
+from typing import Annotated, Any, Dict, List, Optional, Sequence
 
-from langchain_core.output_parsers import JsonOutputParser
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
+from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_ollama import ChatOllama
 from langgraph.graph import END, StateGraph
+from langgraph.prebuilt import ToolNode
+from typing_extensions import TypedDict
 
 from ..interfaces import NotificationService, TranscriptService
-from ..services.instapaper_mcp import InstapaperMCPService
-from .prompts import DIGEST_PROMPT
-from .state import AgentState
+
+
+class AgentState(TypedDict):
+    """State for the ReAct agent."""
+    target_date: date
+    messages: Annotated[Sequence[BaseMessage], operator.add]
+    email_subject: str
+    email_body: str
 
 
 class DailySummaryAgent:
     """
-    A LangGraph-based agent for generating daily content summaries.
+    A LangGraph ReAct-style agent for generating daily content summaries.
     
-    Uses MCP tools from the Instapaper server for content operations.
+    Uses MCP tools directly via LLM tool-calling. The daily_digest prompt
+    from the MCP server provides the system context.
     """
     
     def __init__(
         self,
-        instapaper_mcp_service: InstapaperMCPService,
-        transcript_service: TranscriptService,
-        notification_service: NotificationService,
-        llm: ChatOllama,
+        mcp_server_url: str = "http://instapaper-mcp:3000/sse",
+        transcript_service: Optional[TranscriptService] = None,
+        notification_service: Optional[NotificationService] = None,
+        llm: Optional[ChatOllama] = None,
         checkpointer: Any = None,
     ):
-        self.instapaper_service = instapaper_mcp_service
+        self.mcp_server_url = mcp_server_url
         self.transcript_service = transcript_service
         self.notification_service = notification_service
         self.llm = llm
         self.checkpointer = checkpointer
-        self._mcp_tools: Optional[List[BaseTool]] = None
+        self._mcp_client: Optional[MultiServerMCPClient] = None
+        self._tools: Optional[List[BaseTool]] = None
+        self._graph = None
 
-        # Build graph
-        self.graph = self._build_graph()
+    def _get_mcp_client(self) -> MultiServerMCPClient:
+        """Lazily create the MCP client."""
+        if self._mcp_client is None:
+            self._mcp_client = MultiServerMCPClient({
+                "instapaper": {
+                    "transport": "sse",
+                    "url": self.mcp_server_url,
+                }
+            })
+        return self._mcp_client
 
-    def _build_graph(self):
-        workflow = StateGraph(AgentState)
+    async def get_tools(self) -> List[BaseTool]:
+        """Get LangChain-compatible tools from the MCP server."""
+        if self._tools is None:
+            client = self._get_mcp_client()
+            self._tools = await client.get_tools()
+        return self._tools
 
-        workflow.add_node("fetch_content", self.fetch_content)
-        workflow.add_node("enrich_content", self.enrich_content)
-        workflow.add_node("generate_digest", self.generate_digest)
-        workflow.add_node("send_email", self.send_email)
-
-        workflow.set_entry_point("fetch_content")
-
-        workflow.add_edge("fetch_content", "enrich_content")
-        workflow.add_edge("enrich_content", "generate_digest")
-        workflow.add_edge("generate_digest", "send_email")
-        workflow.add_edge("send_email", END)
-
-        return workflow.compile(checkpointer=self.checkpointer)
-
-    async def get_mcp_tools(self) -> List[BaseTool]:
-        """
-        Get LangChain-compatible tools from the MCP server.
-        
-        These can be used in other LangGraph nodes or reactive agents.
-        """
-        if self._mcp_tools is None:
-            self._mcp_tools = await self.instapaper_service.get_tools()
-        return self._mcp_tools
-
-    async def fetch_content(self, state: AgentState) -> Dict[str, Any]:
-        """Fetch content for the target date using MCP tools."""
-        target_date = state["target_date"]
-        print(f"Fetching content for {target_date} via MCP...")
-        items = await self.instapaper_service.fetch_content_for_date(target_date)
-        return {"content_items": items}
-
-    async def enrich_content(self, state: AgentState) -> Dict[str, Any]:
-        """Fetch transcripts for video content."""
-        items = state["content_items"]
-        enriched_items = []
-
-        for item in items:
-            if item.source_type == "video" or "youtube" in item.url:
-                print(f"Fetching transcript for {item.url}...")
-                transcript = await self.transcript_service.get_transcript(item.url)
-                if transcript:
-                    item.content_text = transcript
-                    if not item.description:
-                        item.description = transcript[:200] + "..."
-            enriched_items.append(item)
-
-        return {"content_items": enriched_items}
-
-    async def generate_digest(self, state: AgentState) -> Dict[str, Any]:
-        """Group and summarize content using LLM."""
-        items = state["content_items"]
-        if not items:
-            return {
-                "grouped_summaries": [],
-                "email_body": "No content found for yesterday.",
-                "email_subject": "Daily Summary: 0 Items",
-            }
-
-        # Prepare context for LLM
-        context_str = ""
-        for i, item in enumerate(items):
-            context_str += f"Item {i + 1}:\n"
-            context_str += f"ID: {item.id}\n"
-            context_str += f"Title: {item.title}\n"
-            context_str += f"URL: {item.url}\n"
-            context_str += f"Type: {item.source_type}\n"
-            context_str += f"Description/Content: {item.content_text or item.description}\n"
-            context_str += "---\n"
-
-        chain = DIGEST_PROMPT | self.llm | JsonOutputParser()
-
+    async def get_daily_digest_prompt(self, target_date: str) -> List[BaseMessage]:
+        """Load the daily_digest prompt from the MCP server."""
+        client = self._get_mcp_client()
         try:
-            print("Invoking LLM for summarization...")
-            result = await chain.ainvoke({"content_context": context_str})
-
-            groups_data = result.get("groups", [])
-
-            # Format Email HTML
-            html_body = f"<h1>Daily Summary for {state['target_date']}</h1>"
-
-            for group in groups_data:
-                group_name = group.get("group_name", "Uncategorized")
-                group_summary = group.get("summary", "")
-                group_items = group.get("items", [])
-
-                html_body += f"<h2>{group_name}</h2>"
-                html_body += f"<p><em>{group_summary}</em></p>"
-                html_body += "<ul>"
-                for g_item in group_items:
-                    item_id = g_item.get("id")
-                    original_item = next((x for x in items if x.id == item_id), None)
-                    url = original_item.url if original_item else "#"
-
-                    html_body += (
-                        f"<li><strong><a href='{url}'>{g_item.get('title')}</a></strong>: {g_item.get('summary')}</li>"
-                    )
-                html_body += "</ul>"
-
-            return {
-                "grouped_summaries": groups_data,
-                "email_body": html_body,
-                "email_subject": f"Daily Summary: {len(items)} Items - {state['target_date']}",
-            }
-
+            messages = await client.get_prompt(
+                "instapaper",
+                "daily_digest",
+                arguments={"target_date": target_date}
+            )
+            return messages
         except Exception as e:
-            print(f"LLM Summarization failed: {e}")
+            print(f"Error loading daily_digest prompt: {e}")
+            # Fallback prompt
+            return [
+                SystemMessage(content=f"""You are a helpful assistant that creates daily reading digests.
+                
+Create a daily reading digest for articles added to the user's Instapaper on {target_date}.
+
+Use the list_bookmarks tool to fetch articles, filter by date, and create a well-organized summary.
+Group articles by topic, provide summaries, and suggest a reading order.""")
+            ]
+
+    async def build_graph(self):
+        """Build the LangGraph workflow with MCP tools."""
+        tools = await self.get_tools()
+        
+        # Bind tools to the LLM
+        llm_with_tools = self.llm.bind_tools(tools)
+        
+        # Create the tool node
+        tool_node = ToolNode(tools)
+        
+        def should_continue(state: AgentState) -> str:
+            """Determine if the agent should continue or finish."""
+            messages = state["messages"]
+            last_message = messages[-1]
+            
+            if isinstance(last_message, AIMessage) and last_message.tool_calls:
+                return "tools"
+            return "finalize"
+        
+        async def call_model(state: AgentState) -> Dict[str, Any]:
+            """Call the LLM with the current messages."""
+            messages = state["messages"]
+            response = await llm_with_tools.ainvoke(messages)
+            return {"messages": [response]}
+        
+        async def initialize(state: AgentState) -> Dict[str, Any]:
+            """Initialize the conversation with the daily_digest prompt."""
+            target_date = state["target_date"]
+            date_str = target_date.isoformat()
+            
+            # Load the MCP prompt
+            prompt_messages = await self.get_daily_digest_prompt(date_str)
+            
+            # Add a human message to trigger the agent
+            user_message = HumanMessage(
+                content=f"Please create a daily digest for {date_str}. Use the available tools to fetch and analyze my Instapaper articles."
+            )
+            
+            return {"messages": list(prompt_messages) + [user_message]}
+        
+        async def finalize(state: AgentState) -> Dict[str, Any]:
+            """Finalize the result and prepare email."""
+            messages = state["messages"]
+            
+            # Get the final AI response
+            final_content = ""
+            for msg in reversed(messages):
+                if isinstance(msg, AIMessage) and msg.content and not msg.tool_calls:
+                    final_content = msg.content
+                    break
+            
+            target_date = state["target_date"]
+            
             return {
-                "email_body": f"<h1>Error generating summary</h1><p>{e}</p>",
-                "email_subject": "Daily Summary: Error",
+                "email_subject": f"Daily Digest: {target_date.isoformat()}",
+                "email_body": f"<h1>Daily Digest: {target_date}</h1><div>{final_content}</div>"
             }
+        
+        async def send_email(state: AgentState) -> Dict[str, Any]:
+            """Send the email notification."""
+            if self.notification_service:
+                subject = state["email_subject"]
+                body = state["email_body"]
+                print(f"Sending email: {subject}")
+                await self.notification_service.send_daily_summary(subject, body)
+            return {}
+        
+        # Build the graph
+        workflow = StateGraph(AgentState)
+        
+        workflow.add_node("initialize", initialize)
+        workflow.add_node("agent", call_model)
+        workflow.add_node("tools", tool_node)
+        workflow.add_node("finalize", finalize)
+        workflow.add_node("send_email", send_email)
+        
+        workflow.set_entry_point("initialize")
+        
+        workflow.add_edge("initialize", "agent")
+        workflow.add_conditional_edges(
+            "agent",
+            should_continue,
+            {"tools": "tools", "finalize": "finalize"}
+        )
+        workflow.add_edge("tools", "agent")
+        workflow.add_edge("finalize", "send_email")
+        workflow.add_edge("send_email", END)
+        
+        self._graph = workflow.compile(checkpointer=self.checkpointer)
+        return self._graph
 
-    async def send_email(self, state: AgentState) -> Dict[str, Any]:
-        """Send the email notification."""
-        subject = state["email_subject"]
-        body = state["email_body"]
-
-        print(f"Sending email: {subject}")
-        await self.notification_service.send_daily_summary(subject, body)
-
-        return {}
+    @property
+    async def graph(self):
+        """Get the compiled graph, building it if necessary."""
+        if self._graph is None:
+            await self.build_graph()
+        return self._graph
+    
+    async def run(self, target_date: date, config: Dict[str, Any] = None):
+        """Run the agent for a specific date."""
+        graph = await self.build_graph()
+        inputs = {"target_date": target_date, "messages": [], "email_subject": "", "email_body": ""}
+        return await graph.ainvoke(inputs, config=config)
