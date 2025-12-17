@@ -27,6 +27,42 @@ def archive_candidates() -> str:
     """Identify old unread articles that might be worth archiving"""
     return "Identify unread articles that are older than 3 months or seem less relevant now. Suggest which ones to archive and which to keep."
 
+@mcp.prompt()
+def daily_digest(target_date: str) -> str:
+    """Generate a daily digest of articles added on a specific date (format: YYYY-MM-DD)"""
+    return f"""Please create a daily reading digest for articles added to my Instapaper on {target_date}.
+
+INSTRUCTIONS:
+1. Use the list_bookmarks tool to fetch articles from my account
+2. Filter to only include articles added on {target_date} (check the 'time' field as a Unix timestamp)
+3. For each matching article:
+   - Provide its title and URL
+   - Summarize the key points if content is available
+   - Identify the topic/category it belongs to
+4. Group the articles by topic/theme
+5. For each group, provide:
+   - A group name/category
+   - A brief summary of the themes in that group
+   - List of articles with individual summaries
+6. If there are YouTube videos, note that transcripts may be available for deeper analysis
+7. At the end, suggest a reading order based on priority and time commitment
+
+FORMAT YOUR RESPONSE AS:
+# Daily Digest: {target_date}
+
+## [Category Name]
+**Summary**: [Brief overview of this category's content]
+
+- **[Article Title]** ([source type])
+  - Key points: [2-3 bullet points]
+  - Estimated read time: [X minutes]
+
+[Repeat for each category]
+
+## Recommended Reading Order
+1. [Article] - [Reason for priority]
+2. ...
+"""
 
 # Restoring full prompt text
 PROMPT_PRIVATE_BOOKMARK = """You have access to the add_private_bookmark tool for saving content from LLMs and generated text to Instapaper.

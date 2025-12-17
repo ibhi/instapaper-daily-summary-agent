@@ -13,6 +13,7 @@ dependencies = [
     "langchain",
     "langgraph",
     "langchain-ollama",
+    "langchain-mcp-adapters",
     "pydantic",
     "pydantic-settings",
     "httpx",

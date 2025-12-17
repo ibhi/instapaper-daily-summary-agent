@@ -1,28 +1,43 @@
-from typing import Any, Dict
+"""
+Daily Summary Agent using LangGraph and LangChain MCP Adapters.
+
+This agent fetches content from Instapaper via MCP, enriches it with transcripts,
+generates a digest using an LLM, and sends it via email.
+"""
+from typing import Any, Dict, List, Optional
 
 from langchain_core.output_parsers import JsonOutputParser
+from langchain_core.tools import BaseTool
 from langchain_ollama import ChatOllama
 from langgraph.graph import END, StateGraph
 
-from ..interfaces import ContentSource, NotificationService, TranscriptService
+from ..interfaces import NotificationService, TranscriptService
+from ..services.instapaper_mcp import InstapaperMCPService
 from .prompts import DIGEST_PROMPT
 from .state import AgentState
 
 
 class DailySummaryAgent:
+    """
+    A LangGraph-based agent for generating daily content summaries.
+    
+    Uses MCP tools from the Instapaper server for content operations.
+    """
+    
     def __init__(
         self,
-        content_source: ContentSource,
+        instapaper_mcp_service: InstapaperMCPService,
         transcript_service: TranscriptService,
         notification_service: NotificationService,
         llm: ChatOllama,
         checkpointer: Any = None,
     ):
-        self.content_source = content_source
+        self.instapaper_service = instapaper_mcp_service
         self.transcript_service = transcript_service
         self.notification_service = notification_service
         self.llm = llm
         self.checkpointer = checkpointer
+        self._mcp_tools: Optional[List[BaseTool]] = None
 
         # Build graph
         self.graph = self._build_graph()
@@ -44,15 +59,25 @@ class DailySummaryAgent:
 
         return workflow.compile(checkpointer=self.checkpointer)
 
+    async def get_mcp_tools(self) -> List[BaseTool]:
+        """
+        Get LangChain-compatible tools from the MCP server.
+        
+        These can be used in other LangGraph nodes or reactive agents.
+        """
+        if self._mcp_tools is None:
+            self._mcp_tools = await self.instapaper_service.get_tools()
+        return self._mcp_tools
+
     async def fetch_content(self, state: AgentState) -> Dict[str, Any]:
-        """Fetch content for the target date."""
+        """Fetch content for the target date using MCP tools."""
         target_date = state["target_date"]
-        print(f"Fetching content for {target_date}...")
-        items = await self.content_source.fetch_content_for_date(target_date)
+        print(f"Fetching content for {target_date} via MCP...")
+        items = await self.instapaper_service.fetch_content_for_date(target_date)
         return {"content_items": items}
 
     async def enrich_content(self, state: AgentState) -> Dict[str, Any]:
-        """Fetch transcripts for videos."""
+        """Fetch transcripts for video content."""
         items = state["content_items"]
         enriched_items = []
 
@@ -62,7 +87,6 @@ class DailySummaryAgent:
                 transcript = await self.transcript_service.get_transcript(item.url)
                 if transcript:
                     item.content_text = transcript
-                    # If description is empty, use start of transcript
                     if not item.description:
                         item.description = transcript[:200] + "..."
             enriched_items.append(item)
@@ -94,13 +118,11 @@ class DailySummaryAgent:
 
         try:
             print("Invoking LLM for summarization...")
-            # LLM invoke is synchronous in LangChain standard Runnable unless we use ainvoke
-            # ChatOllama supports ainvoke.
             result = await chain.ainvoke({"content_context": context_str})
 
             groups_data = result.get("groups", [])
 
-            # Formatting Email HTML
+            # Format Email HTML
             html_body = f"<h1>Daily Summary for {state['target_date']}</h1>"
 
             for group in groups_data:
@@ -135,7 +157,7 @@ class DailySummaryAgent:
             }
 
     async def send_email(self, state: AgentState) -> Dict[str, Any]:
-        """Send the email."""
+        """Send the email notification."""
         subject = state["email_subject"]
         body = state["email_body"]
 

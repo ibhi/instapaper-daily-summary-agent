@@ -10,7 +10,7 @@ from psycopg_pool import AsyncConnectionPool
 from .agent.graph import DailySummaryAgent
 from .config import settings
 from .services.email import EmailService
-from .services.instapaper import InstapaperService
+from .services.instapaper_mcp import InstapaperMCPService
 from .services.youtube import YouTubeService
 
 # Configure Logging
@@ -22,15 +22,21 @@ async def run_daily_agent(checkpointer=None):
     logger.info("Starting Daily Agent Job...")
 
     # 1. Instantiate Services
-    instapaper = InstapaperService()
+    instapaper_mcp = InstapaperMCPService()
     youtube = YouTubeService()
     email = EmailService()
 
     # 2. Instantiate LLM
     llm = ChatOllama(base_url=settings.ollama_base_url, model=settings.ollama_model)
 
-    # 3. Create Agent
-    agent = DailySummaryAgent(instapaper, youtube, email, llm, checkpointer)
+    # 3. Create Agent with MCP Service
+    agent = DailySummaryAgent(
+        instapaper_mcp_service=instapaper_mcp,
+        transcript_service=youtube,
+        notification_service=email,
+        llm=llm,
+        checkpointer=checkpointer
+    )
 
     # 4. Define target date (Yesterday)
     yesterday = date.today() - timedelta(days=1)
