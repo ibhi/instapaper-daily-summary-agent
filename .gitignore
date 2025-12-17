@@ -1,12 +1,64 @@
-# Python-generated files
+# General
+.DS_Store
+*.log
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Python
 __pycache__/
-*.py[oc]
+*.py[cod]
+*$py.class
+*.so
+.Python
 build/
+develop-eggs/
 dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
 wheels/
-*.egg-info
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
 
-# Virtual environments
-.venv
-
+# Virtual Environments
 .env
+.venv
+env/
+venv/
+ENV/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Testing & Linters
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Node.js (instapaper-mcp-server)
+node_modules/
+npm-debug.log
+yarn-error.log
+instapaper-mcp-server/build/
+instapaper-mcp-server/dist/
+
+# Docker
+docker-compose.override.yml

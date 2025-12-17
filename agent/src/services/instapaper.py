@@ -46,8 +46,14 @@ class InstapaperService(ContentSource):
                         
                     text_content = next((c.text for c in result.content if c.type == "text"), "{}")
                     import json
-                    data = json.loads(text_content)
-                    bookmarks = data.get("bookmarks", [])
+                    bookmarks = json.loads(text_content)
+                    if not isinstance(bookmarks, list):
+                        # Fallback if structure changes or is wrapped
+                        if isinstance(bookmarks, dict):
+                            bookmarks = bookmarks.get("bookmarks", [])
+                        else:
+                            bookmarks = []
+
                     
                     # Filter by date
                     for b in bookmarks:

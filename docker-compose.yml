@@ -1,15 +1,28 @@
 services:
   agent:
-    build: .
+    build:
+      context: ./agent
+      dockerfile: Dockerfile
     volumes:
-      - .:/app
+      - ./agent/src:/app/src
     environment:
       - POSTGRES_HOST=db
+      - DATABASE_URL=postgresql://user:password@db:5432/agent_db
       - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - INSTAPAPER_CONSUMER_KEY=${INSTAPAPER_CONSUMER_KEY}
+      - INSTAPAPER_CONSUMER_SECRET=${INSTAPAPER_CONSUMER_SECRET}
+      - INSTAPAPER_USERNAME=${INSTAPAPER_USERNAME}
+      - INSTAPAPER_PASSWORD=${INSTAPAPER_PASSWORD}
+      - SMTP_USERNAME=${SMTP_USERNAME}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - EMAIL_FROM=${EMAIL_FROM}
+      - EMAIL_TO=${EMAIL_TO}
+
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
       - db
+      - instapaper-mcp
     command: python -m src.main
 
   db:
@@ -25,7 +38,7 @@ services:
 
   instapaper-mcp:
     build:
-      context: ./instapaper-mcp-server
+      context: ./instapaper-mcp
       dockerfile: Dockerfile
     environment:
       INSTAPAPER_CONSUMER_KEY: ${INSTAPAPER_CONSUMER_KEY}
