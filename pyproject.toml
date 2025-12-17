@@ -24,6 +24,7 @@ dependencies = [
     "psycopg[binary]",
     "asyncpg",
     "langgraph-checkpoint-postgres>=3.0.2",
+    "mcp>=1.0.0",
 ]
 
 

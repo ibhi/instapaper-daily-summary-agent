@@ -23,5 +23,18 @@ services:
     ports:
       - "5432:5432"
 
+  instapaper-mcp:
+    build:
+      context: ./instapaper-mcp-server
+      dockerfile: Dockerfile
+    environment:
+      INSTAPAPER_CONSUMER_KEY: ${INSTAPAPER_CONSUMER_KEY}
+      INSTAPAPER_CONSUMER_SECRET: ${INSTAPAPER_CONSUMER_SECRET}
+      INSTAPAPER_USERNAME: ${INSTAPAPER_USERNAME}
+      INSTAPAPER_PASSWORD: ${INSTAPAPER_PASSWORD}
+      PORT: 3000
+    ports:
+      - "3000:3000"
+
 volumes:
   pgdata:
