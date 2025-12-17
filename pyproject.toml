@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+
+name = "content-daily-summary-agent"
+version = "0.1.0"
+description = "A deep agent to fetch Instapaper content, summarize it using Ollama, and email the daily digest."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langchain",
+    "langgraph",
+    "langchain-ollama",
+    "pydantic",
+    "pydantic-settings",
+    "httpx",
+    "requests",
+    "requests-oauthlib",
+    "youtube-transcript-api",
+    "apscheduler",
+    "psycopg[binary]",
+    "langchain-postgres",
+    "asyncpg",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "pytest-mock",
+]
