@@ -35,17 +35,18 @@ def daily_digest(target_date: str) -> str:
 INSTRUCTIONS:
 1. Use the list_bookmarks tool to fetch articles from my account
 2. Filter to only include articles added on {target_date} (check the 'time' field as a Unix timestamp)
-3. For each matching article:
+3. For each matching article use the get_articles_content_bulk tool to fetch the full text content
+4. For each article:
    - Provide its title and URL
    - Summarize the key points if content is available
    - Identify the topic/category it belongs to
-4. Group the articles by topic/theme
-5. For each group, provide:
+5. Group the articles by topic/theme
+6. For each group, provide:
    - A group name/category
    - A brief summary of the themes in that group
    - List of articles with individual summaries
-6. If there are YouTube videos, note that transcripts may be available for deeper analysis
-7. At the end, suggest a reading order based on priority and time commitment
+7. If there are YouTube videos, note that transcripts may be available for deeper analysis
+8. At the end, suggest a reading order based on priority and time commitment
 
 FORMAT YOUR RESPONSE AS:
 # Daily Digest: {target_date}

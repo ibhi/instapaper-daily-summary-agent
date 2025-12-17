@@ -3,10 +3,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     # Instapaper
-    instapaper_consumer_key: str
-    instapaper_consumer_secret: str
-    instapaper_username: str
-    instapaper_password: str
+    # instapaper_consumer_key: str
+    # instapaper_consumer_secret: str
+    # instapaper_username: str
+    # instapaper_password: str
 
     # Email
     smtp_server: str = "smtp.gmail.com"

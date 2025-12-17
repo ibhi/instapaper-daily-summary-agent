@@ -40,11 +40,13 @@ async def run_daily_agent(checkpointer=None):
     yesterday = date.today() - timedelta(days=1)
 
     # 5. Run Agent
-    config = {"configurable": {"thread_id": "daily_summary_1"}}
+    config = {"configurable": {"thread_id": "daily_summary_v3"}}
 
     try:
         logger.info(f"Running agent for date: {yesterday}")
         result = await agent.run(target_date=yesterday, config=config)
+        for message in result["messages"]:
+            message.pretty_print()
         logger.info(f"Daily Agent Job Completed. Result keys: {result.keys() if result else 'None'}")
 
     except Exception as e:

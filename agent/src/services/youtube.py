@@ -19,9 +19,11 @@ class YouTubeService(TranscriptService):
 
         loop = asyncio.get_running_loop()
         try:
+            print(f"Fetching transcript for {url}")
             # Run synchronous library code in thread pool
             transcript_list = await loop.run_in_executor(self.executor, YouTubeTranscriptApi.get_transcript, video_id)
             full_text = " ".join([item["text"] for item in transcript_list])
+            print(f"Transcript for {url}: {full_text}")
             return full_text
         except (TranscriptsDisabled, NoTranscriptFound, Exception) as e:
             print(f"Could not fetch transcript for {url}: {e}")
