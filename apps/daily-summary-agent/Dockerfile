@@ -9,10 +9,10 @@ RUN pip install uv
 COPY pyproject.toml .
 COPY README.md .
 
-# Install dependencies
-RUN uv pip install --system -e ".[dev]"
-
 # Copy source
 COPY src/ src/
+
+# Install the project
+RUN uv pip install --system -e ".[dev]"
 
 CMD ["python", "-m", "daily_summary_agent.main"]

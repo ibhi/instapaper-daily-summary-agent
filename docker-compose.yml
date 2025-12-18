@@ -21,7 +21,7 @@ services:
     depends_on:
       - db
       - instapaper-mcp
-    command: python -m src.main
+    command: python -m daily_summary_agent.main
     networks:
       - agent-network
 
