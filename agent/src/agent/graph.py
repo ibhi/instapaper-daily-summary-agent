@@ -1,13 +1,13 @@
 """
-Daily Summary Agent using LangGraph ReAct pattern with MCP Tools.
+Daily Summary Agent using LangGraph with a deterministic flow.
 
-This agent uses MCP tools directly via LLM tool-calling, with the daily_digest
-prompt from the MCP server as the system prompt.
+This agent explicitly fetches content, filters by date, processes transcripts,
+and finally use the LLM for summarization.
 """
-from langchain.tools import tool
 import asyncio
+import json
 import operator
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Any, Dict, List, Optional, Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -15,27 +15,30 @@ from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_ollama import ChatOllama
 from langgraph.graph import END, StateGraph
-from langgraph.prebuilt import ToolNode
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
 from ..interfaces import NotificationService, TranscriptService
-from .prompts import DIGEST_PROMPT
+from .prompts import SUMMARIZATION_PROMPT
 
 class AgentState(TypedDict):
-    """State for the ReAct agent."""
+    """Deterministic state for the summary agent."""
     target_date: date
+    # Optional history tracking
     messages: Annotated[Sequence[BaseMessage], add_messages]
+    # raw_items: list of bookmarks from Instapaper
+    raw_items: List[Dict[str, Any]]
+    # processed_items: articles with full text and transcripts
+    processed_items: List[Dict[str, Any]]
+    # structured_digest: the JSON output from the LLM
+    structured_digest: Dict[str, Any]
     email_subject: str
     email_body: str
 
 
 class DailySummaryAgent:
     """
-    A LangGraph ReAct-style agent for generating daily content summaries.
-    
-    Uses MCP tools directly via LLM tool-calling. The daily_digest prompt
-    from the MCP server provides the system context.
+    A deterministic LangGraph agent for generating daily content summaries.
     """
     
     def __init__(
@@ -69,7 +72,6 @@ class DailySummaryAgent:
     async def get_tools(self) -> List[BaseTool]:
         """Get LangChain-compatible tools from the MCP server with retry logic."""
         if self._tools is None:
-            import asyncio
             max_retries = 5
             retry_delay = 2
             
@@ -88,104 +90,230 @@ class DailySummaryAgent:
                     else:
                         print(f"Failed to connect to MCP server after {max_retries} attempts")
                         raise
-            
-            # Re-ensure get_videos_transcript_bulk is in tools
-            found = False
-            for t in self._tools:
-                if t.name == "get_videos_transcript_bulk":
-                    found = True
-                    break
-            if not found:
-                @tool
-                async def get_videos_transcript_bulk(urls: List[str]) -> List[str]:
-                    """Get transcripts for a list of YouTube video URLs."""
-                    return await self._get_videos_transcript_bulk_impl(urls)
-                
-                self._tools.append(get_videos_transcript_bulk)
-                
         return self._tools
+
+    async def _get_tool(self, tool_name: str) -> BaseTool:
+        """Helper to get a specific tool by name from the MCP server."""
+        tools = await self.get_tools()
+        for t in tools:
+            if t.name == tool_name:
+                return t
+        raise ValueError(f"Tool {tool_name} not found on MCP server")
 
     async def _get_videos_transcript_bulk_impl(self, urls: List[str]) -> List[str]:
         if self.transcript_service is None:
-            raise ValueError("Transcript service is not initialized")
+            return ["Transcript service not available"] * len(urls)
         tasks = [self.transcript_service.get_transcript(url) for url in urls]
         return await asyncio.gather(*tasks)
 
-    async def get_daily_digest_prompt(self, target_date: str) -> List[BaseMessage]:
-        """Load the daily_digest prompt from the prompt template."""
-        try:
-            messages = DIGEST_PROMPT.format_messages(target_date=target_date)
-            return messages
-        except Exception as e:
-            print(f"Error formatting daily_digest prompt: {e}")
-            return [
-                SystemMessage(content=f"You are a helpful assistant. Create a daily digest for {target_date}.")
-            ]
-
     async def build_graph(self):
-        """Build the LangGraph workflow with MCP tools."""
-        tools = await self.get_tools()
-        llm_with_tools = self.llm.bind_tools(tools)
-        tool_node = ToolNode(tools)
+        """Build the deterministic LangGraph workflow."""
+        print("Building deterministic graph...", flush=True)
         
-        def should_continue(state: AgentState) -> str:
-            messages = state["messages"]
-            last_message = messages[-1]
-            if isinstance(last_message, AIMessage) and last_message.tool_calls:
-                return "tools"
-            return "finalize"
-        
-        async def call_model(state: AgentState) -> Dict[str, Any]:
-            messages = state["messages"]
-            response = await llm_with_tools.ainvoke(messages)
-            return {"messages": [response]}
-        
-        async def initialize(state: AgentState) -> Dict[str, Any]:
-            if state.get("messages"):
-                return {}
-                
+        async def fetch_bookmarks(state: AgentState) -> Dict[str, Any]:
+            """Fetch unread bookmarks and filter by date."""
             target_date = state["target_date"]
-            date_str = target_date.isoformat()
-            prompt_messages = await self.get_daily_digest_prompt(date_str)
+            print(f"Fetching bookmarks for {target_date}...", flush=True)
             
-            user_message = HumanMessage(
-                content=f"Please create a daily digest for {date_str}. Use the available tools to fetch and analyze my Instapaper articles."
+            list_tool = await self._get_tool("list_bookmarks")
+            result = await list_tool.ainvoke({"limit": 100})
+            
+            # MCP tools might return a list of content blocks
+            json_text = ""
+            if isinstance(result, list) and len(result) > 0 and isinstance(result[0], dict):
+                json_text = result[0].get("text", "")
+            elif isinstance(result, str):
+                json_text = result
+                
+            try:
+                data = json.loads(json_text) if json_text else {}
+                bookmarks = data.get("bookmarks", [])
+            except Exception as e:
+                print(f"Error parsing bookmarks JSON: {e}", flush=True)
+                print(f"Raw result snippet: {str(result)[:500]}", flush=True)
+                bookmarks = []
+            
+            # Filter by date using Unix timestamps (Instapaper uses epoch)
+            target_ts = datetime.combine(target_date, datetime.min.time()).timestamp()
+            next_day_ts = target_ts + 86400
+            
+            print(f"Filtering {len(bookmarks)} bookmarks between {target_ts} and {next_day_ts}...", flush=True)
+            filtered = []
+            for b in bookmarks:
+                try:
+                    b_time = float(b.get("time", 0))
+                    if target_ts <= b_time < next_day_ts:
+                        filtered.append(b)
+                except (ValueError, TypeError):
+                    continue
+            
+            print(f"Found {len(filtered)} bookmarks for {target_date}.", flush=True)
+            return {"raw_items": filtered}
+
+        async def fetch_content_and_transcripts(state: AgentState) -> Dict[str, Any]:
+            """Fetch full text and transcripts for the filtered bookmarks."""
+            raw_items = state.get("raw_items", [])
+            if not raw_items:
+                return {"processed_items": []}
+            
+            print(f"Fetching content and transcripts for {len(raw_items)} items...", flush=True)
+            
+            # 1. Fetch full text content using MCP tool
+            content_tool = await self._get_tool("get_articles_content_bulk")
+            # MCP tool expects List[int]
+            try:
+                bookmark_ids = [int(item["bookmark_id"]) for item in raw_items]
+            except (ValueError, TypeError) as e:
+                print(f"Error converting bookmark IDs to int: {e}", flush=True)
+                bookmark_ids = []
+            
+            contents_results = {}
+            if bookmark_ids:
+                try:
+                    content_result = await content_tool.ainvoke({"bookmark_ids": bookmark_ids})
+                    # Handle MCP result format
+                    json_text = ""
+                    if isinstance(content_result, list) and len(content_result) > 0 and isinstance(content_result[0], dict):
+                        json_text = content_result[0].get("text", "")
+                    elif isinstance(content_result, str):
+                        json_text = content_result
+                    
+                    parsed_data = json.loads(json_text) if json_text else {}
+                    contents_results = parsed_data.get("results", {})
+                    print(f"Fetched content for {len(contents_results)} items.", flush=True)
+                except Exception as e:
+                    print(f"Error fetching content: {e}", flush=True)
+                    print(f"Content result snippet: {str(content_result)[:500]}", flush=True)
+            
+            # 2. Process YouTube transcripts
+            youtube_urls = []
+            youtube_items = []
+            for item in raw_items:
+                url = item.get("url", "")
+                if "youtube.com" in url or "youtu.be" in url:
+                    youtube_urls.append(url)
+                    youtube_items.append(item)
+            
+            transcripts = []
+            if youtube_urls:
+                print(f"Processing {len(youtube_urls)} YouTube transcripts...", flush=True)
+                transcripts = await self._get_videos_transcript_bulk_impl(youtube_urls)
+            
+            url_to_transcript = dict(zip(youtube_urls, transcripts))
+
+            # 3. Build processed items
+            processed = []
+            for item in raw_items:
+                bid = str(item["bookmark_id"])
+                # The MCP server returns bid as keys in the 'results' dict
+                article_data = contents_results.get(bid, {})
+                content_text = article_data.get("content", "")
+                
+                p_item = {
+                    "title": item.get("title", "Untitled"),
+                    "url": item.get("url", ""),
+                    "text": content_text,
+                    "transcript": url_to_transcript.get(item.get("url", ""), "")
+                }
+                processed.append(p_item)
+            
+            return {"processed_items": processed}
+
+        async def generate_summary(state: AgentState) -> Dict[str, Any]:
+            """Use the LLM to generate a structured summary digest."""
+            processed_items = state.get("processed_items", [])
+            if not processed_items:
+                return {"structured_digest": {"groups": [{"group_name": "No Content", "summary": "No articles were found for this date.", "items": []}]}}
+            
+            print("Generating summary with LLM...", flush=True)
+            
+            # Prepare content data for the prompt
+            content_summary = ""
+            for i, it in enumerate(processed_items):
+                content_summary += f"--- ITEM {i+1} ---\n"
+                content_summary += f"TITLE: {it['title']}\n"
+                content_summary += f"URL: {it['url']}\n"
+                if it['text']:
+                    content_summary += f"TEXT: {it['text'][:2000]}...\n" # Truncate to avoid context overflow
+                if it['transcript']:
+                    content_summary += f"TRANSCRIPT: {it['transcript'][:2000]}...\n"
+                content_summary += "\n"
+
+            # Invoke LLM
+            prompt = SUMMARIZATION_PROMPT.format_messages(
+                target_date=state["target_date"].isoformat(),
+                content_data=content_summary
             )
             
-            return {"messages": list(prompt_messages) + [user_message]}
-        
-        async def finalize(state: AgentState) -> Dict[str, Any]:
-            messages = state["messages"]
-            final_content = ""
-            for msg in reversed(messages):
-                if isinstance(msg, AIMessage) and msg.content and not msg.tool_calls:
-                    final_content = msg.content
-                    break
+            response = await self.llm.ainvoke(prompt)
             
-            target_date = state["target_date"]
+            # Extract JSON from response
+            try:
+                # Basic JSON extraction - handle possible markdown fences
+                content = response.content.strip()
+                if "```json" in content:
+                    content = content.split("```json")[1].split("```")[0].strip()
+                elif "```" in content:
+                    content = content.split("```")[1].split("```")[0].strip()
+                
+                digest = json.loads(content)
+            except Exception as e:
+                print(f"Error parsing LLM response as JSON: {e}", flush=True)
+                print(f"Raw response: {response.content}", flush=True)
+                digest = {"groups": [{"group_name": "Summary Error", "summary": "Could not parse digest JSON.", "items": []}]}
+            
             return {
-                "email_subject": f"Daily Digest: {target_date.isoformat()}",
-                "email_body": f"<h1>Daily Digest: {target_date}</h1><div>{final_content}</div>"
+                "structured_digest": digest,
+                "messages": [response]
+            }
+
+        async def finalize_email(state: AgentState) -> Dict[str, Any]:
+            """Format the structured digest into an HTML email."""
+            digest = state.get("structured_digest", {})
+            target_date = state["target_date"]
+            
+            subject = f"Daily Digest: {target_date.isoformat()}"
+            
+            html = f"<h1>Daily Digest for {target_date.isoformat()}</h1>"
+            
+            for group in digest.get("groups", []):
+                html += f"<h2>{group.get('group_name', 'Unnamed Group')}</h2>"
+                html += f"<p><em>{group.get('summary', '')}</em></p>"
+                html += "<ul>"
+                for item in group.get("items", []):
+                    html += f"<li><strong><a href='{item.get('url', '#')}'>{item.get('title', 'Untitled')}</a></strong>: {item.get('summary', '')}</li>"
+                html += "</ul>"
+                html += "<hr/>"
+            
+            return {
+                "email_subject": subject,
+                "email_body": html
             }
         
         async def send_email(state: AgentState) -> Dict[str, Any]:
+            """Send the email notification."""
             if self.notification_service:
                 subject = state["email_subject"]
                 body = state["email_body"]
+                print(f"Sending email: {subject}", flush=True)
+                print(f"Email body: {body}", flush=True)
                 await self.notification_service.send_daily_summary(subject, body)
             return {}
         
+        # Build the graph
         workflow = StateGraph(AgentState)
-        workflow.add_node("initialize", initialize)
-        workflow.add_node("agent", call_model)
-        workflow.add_node("tools", tool_node)
-        workflow.add_node("finalize", finalize)
+        
+        workflow.add_node("fetch_bookmarks", fetch_bookmarks)
+        workflow.add_node("process_content", fetch_content_and_transcripts)
+        workflow.add_node("summarize", generate_summary)
+        workflow.add_node("finalize", finalize_email)
         workflow.add_node("send_email", send_email)
         
-        workflow.set_entry_point("initialize")
-        workflow.add_edge("initialize", "agent")
-        workflow.add_conditional_edges("agent", should_continue, {"tools": "tools", "finalize": "finalize"})
-        workflow.add_edge("tools", "agent")
+        workflow.set_entry_point("fetch_bookmarks")
+        
+        workflow.add_edge("fetch_bookmarks", "process_content")
+        workflow.add_edge("process_content", "summarize")
+        workflow.add_edge("summarize", "finalize")
         workflow.add_edge("finalize", "send_email")
         workflow.add_edge("send_email", END)
         
@@ -194,11 +322,22 @@ class DailySummaryAgent:
 
     @property
     async def graph(self):
+        """Get the compiled graph, building it if necessary."""
         if self._graph is None:
             await self.build_graph()
         return self._graph
     
     async def run(self, target_date: date, config: Dict[str, Any] = None):
+        """Run the agent for a specific date."""
+        print(f"Agent.run called for {target_date}", flush=True)
         graph = await self.graph
-        inputs = {"target_date": target_date, "messages": [], "email_subject": "", "email_body": ""}
+        print("Graph retrieved, invoking...", flush=True)
+        inputs = {
+            "target_date": target_date, 
+            "raw_items": [], 
+            "processed_items": [], 
+            "structured_digest": {}, 
+            "email_subject": "", 
+            "email_body": ""
+        }
         return await graph.ainvoke(inputs, config=config)
