@@ -1,10 +1,5 @@
-[build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
-
 [project]
-
-name = "content-daily-summary-agent"
+name = "daily-summary-agent"
 version = "0.1.0"
 description = "A deep agent to fetch Instapaper content, summarize it using Ollama, and email the daily digest."
 readme = "README.md"
@@ -28,6 +23,9 @@ dependencies = [
     "mcp>=1.0.0",
 ]
 
+[project.scripts]
+daily-summary-agent = "daily_summary_agent:main"
+
 
 [tool.ruff]
 line-length = 120
@@ -50,3 +48,7 @@ dev = [
     "pytest-mock>=3.15.1",
     "ruff>=0.14.9",
 ]
+
+[build-system]
+requires = ["uv_build>=0.9.18,<0.10.0"]
+build-backend = "uv_build"

@@ -1,6 +1,6 @@
 import json
-from .mcp_instance import mcp
-from .client import instapaper_client as instapaper
+from instapaper_mcp.mcp_instance import mcp
+from instapaper_mcp.client import instapaper_client as instapaper
 
 # ========== RESOURCES ==========
 

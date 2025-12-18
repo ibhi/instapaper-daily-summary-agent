@@ -13,20 +13,14 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = [
-    "pytest>=9.0.2",
-    "pytest-asyncio>=1.3.0",
-]
+dev = ["pytest>=9.0.2", "pytest-asyncio>=1.3.0"]
+
+[project.scripts]
+instapaper-mcp = "instapaper_mcp:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/instapaper_mcp"]
-
-[tool.hatch.build.targets.wheel.sources]
-"src" = ""
+requires = ["uv_build>=0.9.18,<0.10.0"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

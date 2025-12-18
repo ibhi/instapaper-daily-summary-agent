@@ -1,4 +1,4 @@
-from .mcp_instance import mcp
+from instapaper_mcp.mcp_instance import mcp
 
 # ========== PROMPTS ==========
 

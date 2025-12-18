@@ -15,4 +15,4 @@ RUN uv pip install --system -e ".[dev]"
 # Copy source
 COPY src/ src/
 
-CMD ["python", "-m", "src.main"]
+CMD ["python", "-m", "daily_summary_agent.main"]

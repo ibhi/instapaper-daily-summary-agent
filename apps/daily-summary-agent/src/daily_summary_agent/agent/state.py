@@ -4,7 +4,7 @@ from typing import Annotated, List
 
 from typing_extensions import TypedDict
 
-from ..models import ContentItem, GroupedContent
+from daily_summary_agent.models import ContentItem, GroupedContent
 
 
 class AgentState(TypedDict):

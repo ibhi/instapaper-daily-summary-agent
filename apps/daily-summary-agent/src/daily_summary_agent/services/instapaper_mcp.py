@@ -9,8 +9,8 @@ from typing import List, Optional
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
-from ..interfaces import ContentSource
-from ..models import ContentItem
+from daily_summary_agent.interfaces import ContentSource
+from daily_summary_agent.models import ContentItem
 
 
 class InstapaperMCPService(ContentSource):

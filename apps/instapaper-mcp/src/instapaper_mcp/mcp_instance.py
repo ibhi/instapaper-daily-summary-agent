@@ -1,5 +1,5 @@
 from mcp.server.fastmcp import FastMCP
-from . import config
+from instapaper_mcp import config
 
 # Initialize FastMCP Server
 mcp = FastMCP("instapaper-mcp")

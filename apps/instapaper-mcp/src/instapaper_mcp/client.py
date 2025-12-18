@@ -1,7 +1,7 @@
 import time
 from typing import Optional, List, Any, Dict
 from authlib.integrations.httpx_client import AsyncOAuth1Client
-from . import config
+from instapaper_mcp import config
 
 class InstapaperClient:
     def __init__(self):

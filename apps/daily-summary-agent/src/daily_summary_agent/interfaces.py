@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from datetime import date
 from typing import List
 
-from .models import ContentItem
+from daily_summary_agent.models import ContentItem
 
 
 class ContentSource(ABC):

@@ -2,8 +2,8 @@ from datetime import date
 
 import pytest
 
-from src.agent.graph import DailySummaryAgent
-from src.models import ContentItem
+from daily_summary_agent.agent.graph import DailySummaryAgent
+from daily_summary_agent.models import ContentItem
 
 
 # Mock Interface implementations

@@ -5,11 +5,11 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 from langchain_ollama import ChatOllama
 
-from src.config import settings
-from src.services.instapaper import InstapaperService
-from src.services.youtube import YouTubeService
-from src.services.email import EmailService
-from src.agent.graph import DailySummaryAgent
+from daily_summary_agent.config import settings
+from daily_summary_agent.services.instapaper import InstapaperService
+from daily_summary_agent.services.youtube import YouTubeService
+from daily_summary_agent.services.email import EmailService
+from daily_summary_agent.agent.graph import DailySummaryAgent
 
 # Use a marker so this doesn't run with standard unit tests if desired
 @pytest.mark.integration

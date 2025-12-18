@@ -18,8 +18,8 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
-from ..interfaces import NotificationService, TranscriptService
-from .prompts import SUMMARIZATION_PROMPT
+from daily_summary_agent.interfaces import NotificationService, TranscriptService
+from daily_summary_agent.agent.prompts import SUMMARIZATION_PROMPT
 
 class AgentState(TypedDict):
     """Deterministic state for the summary agent."""

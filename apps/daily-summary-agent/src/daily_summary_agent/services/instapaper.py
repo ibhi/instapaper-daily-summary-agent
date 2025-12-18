@@ -6,9 +6,9 @@ import httpx
 from mcp.client.sse import sse_client
 from mcp.client.session import ClientSession
 
-from ..config import settings
-from ..interfaces import ContentSource
-from ..models import ContentItem
+from daily_summary_agent.config import settings
+from daily_summary_agent.interfaces import ContentSource
+from daily_summary_agent.models import ContentItem
 
 
 class InstapaperService(ContentSource):

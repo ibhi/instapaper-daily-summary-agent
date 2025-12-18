@@ -1,10 +1,10 @@
 services:
   agent:
     build:
-      context: ./apps/agent
+      context: ./apps/daily-summary-agent
       dockerfile: Dockerfile
     volumes:
-      - ./apps/agent/src:/app/src
+      - ./apps/daily-summary-agent/src:/app/src
     environment:
       - POSTGRES_HOST=db
       - DATABASE_URL=postgresql://user:password@db:5432/agent_db

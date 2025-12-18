@@ -8,10 +8,10 @@ from langchain_ollama import ChatOllama
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 
-from .agent.graph import DailySummaryAgent
-from .config import settings
-from .services.email import EmailService
-from .services.youtube import YouTubeService
+from daily_summary_agent.agent.graph import DailySummaryAgent
+from daily_summary_agent.config import settings
+from daily_summary_agent.services.email import EmailService
+from daily_summary_agent.services.youtube import YouTubeService
 
 # Configure Logging to stdout
 logging.basicConfig(

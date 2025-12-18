@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlparse
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import NoTranscriptFound, TranscriptsDisabled
 
-from ..interfaces import TranscriptService
+from daily_summary_agent.interfaces import TranscriptService
 
 
 class YouTubeService(TranscriptService):

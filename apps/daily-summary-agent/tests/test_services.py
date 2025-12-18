@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.services.email import EmailService
-from src.services.instapaper import InstapaperService
-from src.services.youtube import YouTubeService
+from daily_summary_agent.services.email import EmailService
+from daily_summary_agent.services.instapaper import InstapaperService
+from daily_summary_agent.services.youtube import YouTubeService
 
 
 @pytest.mark.asyncio

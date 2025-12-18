@@ -1,8 +1,8 @@
 import aiosmtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from ..interfaces import NotificationService
-from ..config import settings
+from daily_summary_agent.interfaces import NotificationService
+from daily_summary_agent.config import settings
 
 class EmailService(NotificationService):
     async def send_daily_summary(self, subject: str, content_html: str) -> None:
