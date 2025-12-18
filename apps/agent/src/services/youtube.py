@@ -21,12 +21,17 @@ class YouTubeService(TranscriptService):
         try:
             print(f"Fetching transcript for {url}")
             # Run synchronous library code in thread pool
-            transcript_list = await loop.run_in_executor(self.executor, YouTubeTranscriptApi.get_transcript, video_id)
-            full_text = " ".join([item["text"] for item in transcript_list])
-            print(f"Transcript for {url}: {full_text}")
+            def _fetch():
+                # In version 1.2.3, YouTubeTranscriptApi requires instantiation and uses .fetch()
+                api = YouTubeTranscriptApi()
+                return api.fetch(video_id, languages=['en', 'de'])
+
+            transcript_list = await loop.run_in_executor(self.executor, _fetch)
+            full_text = " ".join([item.text for item in transcript_list])
+            print(f"Transcript fetched successfully for {url} ({len(full_text)} chars)")
             return full_text
-        except (TranscriptsDisabled, NoTranscriptFound, Exception) as e:
-            print(f"Could not fetch transcript for {url}: {e}")
+        except Exception as e:
+            print(f"Could not fetch transcript for {url}: {type(e).__name__}: {e}")
             return ""
 
     def _extract_video_id(self, url: str) -> str:

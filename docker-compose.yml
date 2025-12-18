@@ -1,32 +1,29 @@
 services:
   agent:
     build:
-      context: ./agent
+      context: ./apps/agent
       dockerfile: Dockerfile
     volumes:
-      - ./agent/src:/app/src
+      - ./apps/agent/src:/app/src
     environment:
       - POSTGRES_HOST=db
       - DATABASE_URL=postgresql://user:password@db:5432/agent_db
       - OLLAMA_BASE_URL=http://host.docker.internal:11434
       - OLLAMA_MODEL=${OLLAMA_MODEL}
-      # - INSTAPAPER_CONSUMER_KEY=${INSTAPAPER_CONSUMER_KEY}
-      # - INSTAPAPER_CONSUMER_SECRET=${INSTAPAPER_CONSUMER_SECRET}
-      # - INSTAPAPER_USERNAME=${INSTAPAPER_USERNAME}
-      # - INSTAPAPER_PASSWORD=${INSTAPAPER_PASSWORD}
       - SMTP_USERNAME=${SMTP_USERNAME}
       - SMTP_PASSWORD=${SMTP_PASSWORD}
       - SMTP_SERVER=${SMTP_SERVER}
       - SMTP_PORT=${SMTP_PORT}
       - EMAIL_FROM=${EMAIL_FROM}
       - EMAIL_TO=${EMAIL_TO}
-
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
       - db
       - instapaper-mcp
     command: python -m src.main
+    networks:
+      - agent-network
 
   db:
     image: postgres:15
@@ -38,10 +35,12 @@ services:
       - pgdata:/var/lib/postgresql/data
     ports:
       - "5432:5432"
+    networks:
+      - agent-network
 
   instapaper-mcp:
     build:
-      context: ./instapaper-mcp
+      context: ./apps/instapaper-mcp
       dockerfile: Dockerfile
     environment:
       INSTAPAPER_CONSUMER_KEY: ${INSTAPAPER_CONSUMER_KEY}
@@ -51,6 +50,12 @@ services:
       PORT: 3000
     ports:
       - "3000:3000"
+    networks:
+      - agent-network
+
+networks:
+  agent-network:
+
 
 volumes:
   pgdata:

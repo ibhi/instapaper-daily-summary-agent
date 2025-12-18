@@ -8,8 +8,8 @@ INSTRUCTIONS:
 1. Group the provided items by topic/theme.
 2. For each group, provide:
     - A group name/category.
-    - A brief summary of the overarching themes in that group.
-    - A list of individual items with specific summaries based on the provided text or transcripts.
+    - A brief summary with minimuum of 5 lines of the overarching themes in that group.
+    - A list of individual items with specific summaries (also a minimum of 5 lines) based on the provided text or transcripts.
 3. If an item has a YouTube transcript, use that transcript to create a verified and accurate summary of the video content.
 4. Ensure the summaries are concise yet informative.
 

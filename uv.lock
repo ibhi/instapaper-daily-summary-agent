@@ -287,7 +287,7 @@ wheels = [
 [[package]]
 name = "content-daily-summary-agent"
 version = "0.1.0"
-source = { editable = "agent" }
+source = { editable = "apps/agent" }
 dependencies = [
     { name = "aiosmtplib" },
     { name = "apscheduler" },
@@ -613,7 +613,7 @@ wheels = [
 [[package]]
 name = "instapaper-mcp"
 version = "0.1.0"
-source = { editable = "instapaper-mcp" }
+source = { editable = "apps/instapaper-mcp" }
 dependencies = [
     { name = "authlib" },
     { name = "fastmcp" },
