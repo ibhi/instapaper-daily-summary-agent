@@ -1,12 +1,9 @@
-import asyncio
 from datetime import date, datetime, timezone
-from typing import List, Optional
+from typing import List
 
-import httpx
-from mcp.client.sse import sse_client
 from mcp.client.session import ClientSession
+from mcp.client.sse import sse_client
 
-from daily_summary_agent.config import settings
 from daily_summary_agent.interfaces import ContentSource
 from daily_summary_agent.models import ContentItem
 

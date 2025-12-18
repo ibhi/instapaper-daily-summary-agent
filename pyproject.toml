@@ -1,9 +1,5 @@
-[project]
-name = "content-daily-summary-workspace"
-version = "0.1.0"
-description = "Workspace for Content Daily Summary Agent and MCP Servers"
-requires-python = ">=3.12"
-dependencies = []
+[tool.uv]
+package = false
 
 [tool.uv.workspace]
 members = ["apps/daily-summary-agent", "apps/instapaper-mcp"]

@@ -1,4 +1,3 @@
-import pytest
 from instapaper_mcp.prompts import weekly_reading_digest, research_synthesis
 
 def test_weekly_reading_digest_prompt():

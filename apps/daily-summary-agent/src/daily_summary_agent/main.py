@@ -72,7 +72,7 @@ async def main():
     try:
         # Setup Postgres Checkpointer
         conn_string = f"postgresql://{settings.postgres_user}:{settings.postgres_password}@{settings.postgres_host}:{settings.postgres_port}/{settings.postgres_db}"
-        logger.info(f"Connecting to Postgres for checkpointer...")
+        logger.info("Connecting to Postgres for checkpointer...")
 
         async with AsyncConnectionPool(conn_string, min_size=1, max_size=10, kwargs={"autocommit": True}) as pool:
             logger.info("Connection pool established.")

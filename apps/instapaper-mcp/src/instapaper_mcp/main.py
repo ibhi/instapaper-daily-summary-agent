@@ -1,9 +1,6 @@
 import sys
 
 from instapaper_mcp.mcp_instance import mcp
-import instapaper_mcp.tools
-import instapaper_mcp.resources
-import instapaper_mcp.prompts
 
 def main():
     # Import tools, resources, and prompts to register them with the mcp instance
